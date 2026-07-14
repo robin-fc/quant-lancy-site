@@ -11,7 +11,7 @@ create extension if not exists "pgcrypto";
 -- 1. profiles 表（用户资料，主键关联 auth.users）
 -- ============================================================
 create table if not exists public.profiles (
-  id          text primary key references auth.users (id) on delete cascade,
+  id          uuid primary key references auth.users (id) on delete cascade,
   email       text not null,
   username    text not null,
   avatar_url  text,
@@ -65,7 +65,7 @@ create trigger on_auth_user_created
 -- ============================================================
 create table if not exists public.strategies (
   id                uuid primary key default gen_random_uuid(),
-  user_id           text not null references public.profiles (id) on delete cascade,
+  user_id           uuid not null references public.profiles (id) on delete cascade,
   name              text not null,
   description       text not null default '',
   natural_language  text not null default '',
@@ -128,7 +128,7 @@ create trigger trg_strategies_updated_at
 -- ============================================================
 create table if not exists public.backtests (
   id                uuid primary key default gen_random_uuid(),
-  user_id           text not null references public.profiles (id) on delete cascade,
+  user_id           uuid not null references public.profiles (id) on delete cascade,
   strategy_id       uuid references public.strategies (id) on delete set null,
   symbol            text not null,
   interval          text not null,
@@ -203,7 +203,7 @@ create policy "signals_delete" on public.signals
 -- ============================================================
 create table if not exists public.watchlist (
   id          uuid primary key default gen_random_uuid(),
-  user_id     text not null references public.profiles (id) on delete cascade,
+  user_id     uuid not null references public.profiles (id) on delete cascade,
   symbol      text not null,
   created_at  timestamptz not null default now(),
   unique (user_id, symbol)

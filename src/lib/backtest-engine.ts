@@ -18,6 +18,7 @@ import type {
   LogicGate,
 } from "@/types";
 import { IndicatorCache } from "./indicators";
+import { validateKlines, validateStrategy } from "./research";
 
 /** 获取条件右侧目标序列 */
 function getTargetSeries(
@@ -108,142 +109,66 @@ export function runBacktest(
   klines: Kline[],
   config: BacktestConfig
 ): BacktestResult {
-  const closes = klines.map((k) => k.close);
-  const volumes = klines.map((k) => k.volume);
-  const cache = new IndicatorCache(closes, volumes);
-  const n = klines.length;
-
+  validateStrategy({ ...strategy, name: "回测策略" });
+  validateKlines(klines, config.interval);
+  if (!Number.isFinite(config.initialCapital) || config.initialCapital <= 0 || config.initialCapital > 1e12) throw new Error("本金需大于 0 且不超过 1 万亿");
+  const slippage = config.slippageRate ?? 0;
+  for (const cost of [config.feeRate, slippage]) if (!Number.isFinite(cost) || cost < 0 || cost > 0.1) throw new Error("手续费与滑点需在 0–10% 之间");
+  const cache = new IndicatorCache(klines.map(k => k.close), klines.map(k => k.volume));
+  const series = [...strategy.entry_conditions, ...strategy.exit_conditions].flatMap(c => [cache.get(c.indicator, c.params), getTargetSeries(c.target, cache, klines.length)]);
+  if (series.some(values => !values.slice(0, -2).some(v => v !== null))) throw new Error("数据不足以完成指标预热和下一根成交，请增加数据或缩短周期");
   let cash = config.initialCapital;
-  let position = 0; // 持仓数量（币）
+  let position = 0;
   let entryPrice = 0;
   let entryTime = 0;
   let entryIndex = 0;
-  let entryFee = 0;
-
+  let entryCost = 0;
+  let peak = cash;
+  let previous = cash;
   const trades: Trade[] = [];
   const equityCurve: EquityPoint[] = [];
   const buyPoints: { time: number; price: number }[] = [];
   const sellPoints: { time: number; price: number }[] = [];
-  let peakEquity = config.initialCapital;
-
-  // 每根 K 线的权益收益率（用于夏普）
   const returns: number[] = [];
-  let prevEquity = config.initialCapital;
-
-  for (let i = 0; i < n; i++) {
-    const kline = klines[i];
-    const close = kline.close;
-
-    // —— 持仓中：检查是否平仓 ——
-    if (position > 0) {
-      let shouldExit = false;
-      let reason: Trade["reason"] = "signal";
-      let exitPrice = close;
-
-      // 止损
-      if (strategy.stop_loss && kline.low <= entryPrice * (1 - strategy.stop_loss)) {
-        shouldExit = true;
-        reason = "stop_loss";
-        exitPrice = entryPrice * (1 - strategy.stop_loss);
-      }
-      // 止盈
-      if (
-        !shouldExit &&
-        strategy.take_profit &&
-        kline.high >= entryPrice * (1 + strategy.take_profit)
-      ) {
-        shouldExit = true;
-        reason = "take_profit";
-        exitPrice = entryPrice * (1 + strategy.take_profit);
-      }
-      // 出场信号
-      if (!shouldExit && evalConditions(strategy.exit_conditions, strategy.exit_logic, cache, i)) {
-        shouldExit = true;
-        reason = "signal";
-        exitPrice = close;
-      }
-
-      if (shouldExit) {
-        const exitValue = position * exitPrice;
-        const exitFee = exitValue * config.feeRate;
-        cash += exitValue - exitFee;
-        const cost = position * entryPrice + entryFee;
-        const pnl = exitValue - exitFee - cost;
-        const pnlPercent = cost > 0 ? pnl / cost : 0;
-        trades.push({
-          entryTime,
-          entryPrice,
-          exitTime: kline.openTime,
-          exitPrice,
-          quantity: position,
-          pnl,
-          pnlPercent,
-          reason,
-          holdBars: i - entryIndex,
-        });
-        sellPoints.push({ time: kline.openTime, price: exitPrice });
-        position = 0;
-      }
-    }
-
-    // —— 空仓：检查是否建仓 ——
-    if (position === 0 && i < n - 1) {
-      if (evalConditions(strategy.entry_conditions, strategy.entry_logic, cache, i)) {
-        const useCapital = cash * strategy.position_size;
-        const buyValue = useCapital;
-        entryFee = buyValue * config.feeRate;
-        position = (buyValue - entryFee) / close;
-        entryPrice = close;
-        entryTime = kline.openTime;
-        entryIndex = i;
-        cash -= buyValue;
-        buyPoints.push({ time: kline.openTime, price: close });
-      }
-    }
-
-    // —— 权益曲线 ——
-    const equity = cash + position * close;
-    if (equity > peakEquity) peakEquity = equity;
-    const drawdown = peakEquity > 0 ? (peakEquity - equity) / peakEquity : 0;
-    equityCurve.push({ time: kline.openTime, equity, drawdown });
-
-    if (prevEquity > 0) returns.push((equity - prevEquity) / prevEquity);
-    prevEquity = equity;
-  }
-
-  // —— 收盘强制平仓 ——
-  if (position > 0) {
-    const lastClose = closes[n - 1];
-    const exitValue = position * lastClose;
-    const exitFee = exitValue * config.feeRate;
-    cash += exitValue - exitFee;
-    const cost = position * entryPrice + entryFee;
-    const pnl = exitValue - exitFee - cost;
-    trades.push({
-      entryTime,
-      entryPrice,
-      exitTime: klines[n - 1].openTime,
-      exitPrice: lastClose,
-      quantity: position,
-      pnl,
-      pnlPercent: cost > 0 ? pnl / cost : 0,
-      reason: "end",
-      holdBars: n - 1 - entryIndex,
-    });
-    sellPoints.push({ time: klines[n - 1].openTime, price: lastClose });
-  }
-
-  const metrics = calculateMetrics(trades, returns, equityCurve, config, klines.length);
-
-  return {
-    config,
-    metrics,
-    trades,
-    equityCurve,
-    buyPoints,
-    sellPoints,
-    klineCount: n,
+  const sell = (price: number, i: number, reason: Trade["reason"], time: number) => {
+    const exitPrice = price * (1 - slippage);
+    const proceeds = position * exitPrice * (1 - config.feeRate);
+    cash += proceeds;
+    trades.push({ entryTime, entryPrice, exitTime: time, exitPrice, quantity: position, pnl: proceeds - entryCost, pnlPercent: (proceeds - entryCost) / entryCost, reason, holdBars: i - entryIndex });
+    sellPoints.push({ time, price: exitPrice });
+    position = 0;
   };
+  for (let i = 0; i < klines.length; i++) {
+    const k = klines[i];
+    const hadPosition = position > 0;
+    // Only the previous completed candle can generate an open-market fill.
+    if (hadPosition && i && evalConditions(strategy.exit_conditions, strategy.exit_logic, cache, i - 1)) sell(k.open, i, "signal", k.openTime);
+    if (!hadPosition && i && i < klines.length - 1 && evalConditions(strategy.entry_conditions, strategy.entry_logic, cache, i - 1)) {
+      entryCost = cash * strategy.position_size;
+      entryPrice = k.open * (1 + slippage);
+      position = entryCost / (entryPrice * (1 + config.feeRate));
+      cash -= entryCost;
+      entryTime = k.openTime;
+      entryIndex = i;
+      buyPoints.push({ time: entryTime, price: entryPrice });
+    }
+    if (position > 0) {
+      const stop = strategy.stop_loss ? entryPrice * (1 - strategy.stop_loss) : 0;
+      const take = strategy.take_profit ? entryPrice * (1 + strategy.take_profit) : Infinity;
+      // With no intrabar path, resolve ambiguous candles conservatively: stop first.
+      if (k.low <= stop) sell(Math.min(k.open, stop), i, "stop_loss", k.closeTime);
+      else if (k.high >= take) sell(take, i, "take_profit", k.closeTime);
+    }
+    if (i === klines.length - 1 && position > 0) sell(k.close, i, "end", k.closeTime);
+    const equity = cash + position * k.close;
+    if (!Number.isFinite(equity) || !Number.isFinite(cash)) throw new Error("价格或仓位超出可计算数值范围，请检查数据");
+    peak = Math.max(peak, equity);
+    equityCurve.push({ time: k.closeTime, equity, drawdown: (peak - equity) / peak });
+    returns.push(equity / previous - 1);
+    previous = equity;
+  }
+  const metrics = calculateMetrics(trades, returns, equityCurve, config, klines.length);
+  return { config, metrics, trades, equityCurve, buyPoints, sellPoints, klineCount: klines.length };
 }
 
 /** 计算回测指标 */
@@ -264,7 +189,7 @@ function calculateMetrics(
   const annualizedReturn =
     years > 0 && finalEquity > 0
       ? Math.pow(finalEquity / config.initialCapital, 1 / years) - 1
-      : 0;
+      : finalEquity === 0 ? -1 : 0;
 
   // 最大回撤
   const maxDrawdown = equityCurve.reduce((max, p) => Math.max(max, p.drawdown), 0);
@@ -282,7 +207,7 @@ function calculateMetrics(
   const downsideReturns = validReturns.filter((r) => r < 0);
   const downsideVariance =
     downsideReturns.length > 0
-      ? downsideReturns.reduce((s, r) => s + r * r, 0) / downsideReturns.length
+      ? downsideReturns.reduce((s, r) => s + r * r, 0) / validReturns.length
       : 0;
   const downsideDev = Math.sqrt(downsideVariance);
   const sortinoRatio = downsideDev > 0 ? (avgReturn / downsideDev) * Math.sqrt(annualPeriods) : 0;
@@ -320,7 +245,7 @@ function calculateMetrics(
 
   return {
     totalReturn,
-    annualizedReturn,
+    annualizedReturn: Number.isFinite(annualizedReturn) ? annualizedReturn : null,
     maxDrawdown,
     sharpeRatio,
     sortinoRatio,
@@ -328,7 +253,7 @@ function calculateMetrics(
     totalTrades: trades.length,
     winTrades: winTrades.length,
     lossTrades: lossTrades.length,
-    profitFactor: isFinite(profitFactor) ? profitFactor : 0,
+    profitFactor: isFinite(profitFactor) ? profitFactor : null,
     averageWin,
     averageLoss,
     averageHoldBars,

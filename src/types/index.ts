@@ -126,6 +126,7 @@ export interface BacktestConfig {
   endTime: number;
   initialCapital: number;
   feeRate: number; // 单边手续费率，如 0.001
+  slippageRate?: number; // 单边滑点比例，如 0.0005
 }
 
 /** 单笔交易记录 */
@@ -151,7 +152,7 @@ export interface EquityPoint {
 /** 回测关键指标 */
 export interface BacktestMetrics {
   totalReturn: number; // 总收益率
-  annualizedReturn: number; // 年化收益率
+  annualizedReturn: number | null; // 年化收益率；数值溢出时不可用
   maxDrawdown: number; // 最大回撤
   sharpeRatio: number; // 夏普比率
   sortinoRatio: number; // 索提诺比率
@@ -159,7 +160,7 @@ export interface BacktestMetrics {
   totalTrades: number;
   winTrades: number;
   lossTrades: number;
-  profitFactor: number; // 盈亏比 = 总盈利 / 总亏损
+  profitFactor: number | null; // 收益因子 = 总盈利 / 总亏损；无亏损而有盈利时无有限值
   averageWin: number;
   averageLoss: number;
   averageHoldBars: number;

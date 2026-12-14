@@ -1,0 +1,26 @@
+[
+  {
+    "file": "acceptance-demo-run.json",
+    "source": "演示 · 合成价格（非真实行情）",
+    "bars": 240,
+    "trades": 4,
+    "finalEquity": 12513.448927875166,
+    "totalReturn": 0.2513448927875166,
+    "maxDrawdown": 0.0945500758150178,
+    "winRate": 0.75,
+    "exactRecomputation": true,
+    "noModelConfiguration": true
+  },
+  {
+    "file": "acceptance-binance-run.json",
+    "source": "Binance 历史 · BTCUSDT",
+    "bars": 240,
+    "trades": 1,
+    "finalEquity": 9842.329056514507,
+    "totalReturn": -0.01576709434854929,
+    "maxDrawdown": 0.18985090980641767,
+    "winRate": 0,
+    "exactRecomputation": true,
+    "noModelConfiguration": true
+  }
+]

@@ -5,13 +5,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** 主流币行情：GET，无需鉴权 */
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const tickers = await getTopTickers();
+    const tickers = await getTopTickers(AbortSignal.any([request.signal, AbortSignal.timeout(30000)]));
     return NextResponse.json({ tickers });
-  } catch (e) {
+  } catch {
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "获取行情失败" },
+      { error: "公开行情暂不可用，请稍后重试或导入本地 OHLCV 继续研究" },
       { status: 500 }
     );
   }

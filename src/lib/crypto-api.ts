@@ -26,12 +26,12 @@ const INTERVAL_MS: Record<KlineInterval, number> = {
 };
 
 /** 带超时的 fetch */
-async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response> {
+async function fetchWithTimeout(url: string, timeoutMs = 8000, signal?: AbortSignal): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, {
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
       headers: { "User-Agent": "quant-lancy-site/1.0" },
     });
   } finally {
@@ -43,7 +43,8 @@ async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response
 async function fetchBinance<T = any>(
   path: string,
   params: Record<string, string> = {},
-  timeoutMs = 8000
+  timeoutMs = 8000,
+  signal?: AbortSignal
 ): Promise<T> {
   const query = new URLSearchParams(params).toString();
   let lastError: unknown;
@@ -53,19 +54,19 @@ async function fetchBinance<T = any>(
     const host = BINANCE_HOSTS[idx];
     const url = `${host}${path}${query ? `?${query}` : ""}`;
     try {
-      const res = await fetchWithTimeout(url, timeoutMs);
+      const res = await fetchWithTimeout(url, timeoutMs, signal);
       if (res.ok) {
         activeHostIndex = idx;
         return (await res.json()) as T;
       }
-      // 限流则换域名
+      // 限流时停止，不通过切换域名规避限制
       if (res.status === 429 || res.status === 418) {
-        lastError = new Error(`Binance 限流 ${res.status}`);
-        continue;
+        throw new Error("Binance 请求受限，请稍后重试或导入本地数据");
       }
       const text = await res.text();
       throw new Error(`Binance API ${res.status}: ${text.slice(0, 200)}`);
     } catch (e) {
+      if (signal?.aborted || (e instanceof Error && e.message.includes("请求受限"))) throw e;
       lastError = e;
       continue;
     }
@@ -93,7 +94,8 @@ export async function getKlines(
   interval: KlineInterval,
   limit = 200,
   startTime?: number,
-  endTime?: number
+  endTime?: number,
+  signal?: AbortSignal
 ): Promise<Kline[]> {
   const params: Record<string, string> = {
     symbol: symbol.toUpperCase(),
@@ -103,7 +105,7 @@ export async function getKlines(
   if (startTime) params.startTime = String(startTime);
   if (endTime) params.endTime = String(endTime);
 
-  const raw = await fetchBinance<any[]>("/api/v3/klines", params);
+  const raw = await fetchBinance<any[]>("/api/v3/klines", params, 5000, signal);
   return raw.map((k) => ({
     openTime: k[0],
     open: parseFloat(k[1]),
@@ -120,27 +122,24 @@ export async function getKlinesRange(
   symbol: string,
   interval: KlineInterval,
   startTime: number,
-  endTime: number
+  endTime: number,
+  signal?: AbortSignal
 ): Promise<Kline[]> {
   const allKlines: Kline[] = [];
   let currentStart = startTime;
 
   while (currentStart < endTime) {
-    const klines = await getKlines(symbol, interval, 1000, currentStart, endTime);
+    const klines = await getKlines(symbol, interval, 1000, currentStart, endTime, signal);
     if (klines.length === 0) break;
+    if (signal?.aborted) throw new Error("请求已取消");
+    if (allKlines.length + klines.length > 20000 || klines[klines.length - 1].closeTime < currentStart) throw new Error("数据范围过大或接口分页无进展");
     allKlines.push(...klines);
     currentStart = klines[klines.length - 1].closeTime + 1;
     if (klines.length < 1000) break;
     await delay(200);
   }
 
-  // 去重（按 openTime）
-  const seen = new Set<number>();
-  return allKlines.filter((k) => {
-    if (seen.has(k.openTime)) return false;
-    seen.add(k.openTime);
-    return true;
-  });
+  return allKlines;
 }
 
 /** 单个交易对 24h 行情 */
@@ -150,17 +149,17 @@ export async function getTicker(symbol: string): Promise<Ticker> {
 }
 
 /** 批量 24h 行情 */
-export async function getBatchTickers(symbols: string[]): Promise<Ticker[]> {
+export async function getBatchTickers(symbols: string[], signal?: AbortSignal): Promise<Ticker[]> {
   if (symbols.length === 0) return [];
   const params = { symbols: JSON.stringify(symbols.map((s) => s.toUpperCase())) };
-  const data = await fetchBinance<any[]>("/api/v3/ticker/24hr", params);
+  const data = await fetchBinance<any[]>("/api/v3/ticker/24hr", params, 5000, signal);
   return data.map(parseTicker);
 }
 
 /** 主流币行情（用于行情页） */
-export async function getTopTickers(): Promise<Ticker[]> {
+export async function getTopTickers(signal?: AbortSignal): Promise<Ticker[]> {
   const symbols = DEFAULT_CRYPTOS.map((c) => c.symbol);
-  return getBatchTickers(symbols);
+  return getBatchTickers(symbols, signal);
 }
 
 /** 最新价格 */

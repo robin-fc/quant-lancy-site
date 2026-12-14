@@ -1,0 +1,104 @@
+{
+  "date": "2026-12-14",
+  "origin": "http://127.0.0.1:3105",
+  "checks": [
+    {
+      "path": "/",
+      "status": 200,
+      "canonical": "https://quant.lancy.site",
+      "noindex": false,
+      "pngSocial": true
+    },
+    {
+      "path": "/guide",
+      "status": 200,
+      "canonical": "https://quant.lancy.site/guide",
+      "noindex": false,
+      "pngSocial": true
+    },
+    {
+      "path": "/markets",
+      "status": 200,
+      "canonical": "https://quant.lancy.site/markets",
+      "noindex": false,
+      "pngSocial": true
+    },
+    {
+      "path": "/backtest",
+      "status": 200,
+      "canonical": "https://quant.lancy.site/backtest",
+      "noindex": true,
+      "pngSocial": true
+    },
+    {
+      "path": "/robots.txt + /sitemap.xml",
+      "privateExcluded": true,
+      "originConsistent": true
+    },
+    {
+      "path": "/social.png",
+      "mime": "image/png",
+      "width": 1200,
+      "height": 630
+    },
+    {
+      "path": "/api/crypto/klines/BTCUSDT?interval=bad",
+      "status": 400
+    },
+    {
+      "path": "/api/crypto/klines/BTCUSDT?startTime=1",
+      "status": 400
+    },
+    {
+      "path": "/api/crypto/klines/BTCUSDT?limit=-1",
+      "status": 400
+    },
+    {
+      "path": "/api/strategies/generate",
+      "status": 410
+    },
+    {
+      "path": "/api/scheduled/refresh-signals",
+      "status": 503
+    },
+    {
+      "path": "Binance historical 2024-01-01 to 2024-08-27 UTC",
+      "status": 200,
+      "count": 240,
+      "closedOnly": true,
+      "source": "Binance"
+    },
+    {
+      "path": "/license.txt",
+      "status": 200,
+      "license": "MIT"
+    }
+  ],
+  "finalBuildRechecked": true,
+  "finalProductionSocialCheck": [
+    {
+      "path": "/",
+      "finalProductionHtml": true,
+      "ogPng": true,
+      "twitterPng": true
+    },
+    {
+      "path": "/guide",
+      "finalProductionHtml": true,
+      "ogPng": true,
+      "twitterPng": true
+    },
+    {
+      "path": "/markets",
+      "finalProductionHtml": true,
+      "ogPng": true,
+      "twitterPng": true
+    },
+    {
+      "path": "/backtest",
+      "finalProductionHtml": true,
+      "ogPng": true,
+      "twitterPng": true
+    }
+  ]
+}

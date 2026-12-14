@@ -18,6 +18,7 @@ export async function POST(request: NextRequest) {
   try {
     // CRON_SECRET 鉴权：检查 x-cron-secret 头或 Authorization Bearer
     const cronSecret = process.env.CRON_SECRET;
+    if (!cronSecret) return NextResponse.json({ error: "定时任务未启用" }, { status: 503 });
     if (cronSecret) {
       const headerSecret = request.headers.get("x-cron-secret");
       const authHeader =

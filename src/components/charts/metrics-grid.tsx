@@ -16,8 +16,8 @@ export function MetricsGrid({ metrics }: MetricsGridProps) {
     },
     {
       label: "年化收益",
-      value: formatPercent(metrics.annualizedReturn),
-      color: metrics.annualizedReturn >= 0 ? "text-emerald-400" : "text-red-400",
+      value: metrics.annualizedReturn === null ? "不适用" : formatPercent(metrics.annualizedReturn),
+      color: metrics.annualizedReturn === null ? "text-muted-foreground" : metrics.annualizedReturn >= 0 ? "text-emerald-400" : "text-red-400",
     },
     {
       label: "最大回撤",
@@ -40,9 +40,9 @@ export function MetricsGrid({ metrics }: MetricsGridProps) {
       color: "text-foreground",
     },
     {
-      label: "盈亏比",
-      value: formatNumber(metrics.profitFactor),
-      color: metrics.profitFactor >= 1 ? "text-emerald-400" : "text-red-400",
+      label: "收益因子",
+      value: metrics.profitFactor === null ? "无亏损" : formatNumber(metrics.profitFactor),
+      color: metrics.profitFactor === null ? "text-muted-foreground" : metrics.profitFactor >= 1 ? "text-emerald-400" : "text-red-400",
     },
     {
       label: "平均持仓",

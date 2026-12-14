@@ -1,111 +1,60 @@
-# Quant Lancy — 加密货币 AI 量化策略平台
+# Quant Lancy · 策略研究与本地回测
 
-AI 驱动的加密货币量化交易分析平台：用自然语言描述策略思路，AI 自动生成结构化策略，一键回测验证，实时获取交易信号。仅供学习研究，不涉及实盘交易。
+面向加密资产的可自托管研究工具，仅模拟现货单向做多，无实盘下单。无需帐号、数据库或模型即可从规则到数据、回测、保存比较和导出形成完整研究记录。
 
-域名：quant.lancy.site
+## 运行
 
-## 核心功能
+Node.js 20.9+，使用本项目 npm 锁文件：
 
-- **AI 策略生成**：用自然语言描述交易策略（如"RSI 低于 30 买入，高于 70 卖出"），AI 自动解析为结构化策略定义。无 API Key 时自动降级为模板匹配。
-- **策略回测**：选择策略 + 币种 + 周期 + 时间范围，运行历史回测，输出收益曲线、最大回撤、夏普比率、胜率、盈亏比等关键指标。
-- **实时信号**：将策略应用于最新行情，生成买入/卖出/持有信号。
-- **市场行情**：主流加密货币 24h 行情、K 线数据（数据源：Binance 公共 API）。
-
-## 技术栈
-
-| 类别 | 技术 |
-|------|------|
-| 框架 | Next.js 16 (App Router) + React 19 |
-| 语言 | TypeScript 5 (strict) |
-| 样式 | Tailwind CSS v4 (CSS-first) |
-| 数据库 | Supabase (PostgreSQL + Auth + RLS) |
-| 状态管理 | Zustand |
-| 图表 | Recharts |
-| 图标 | lucide-react |
-| 数据源 | Binance 公共 API（K线/行情，无需 Key） |
-| AI | 兼容 OpenAI 格式 API（可选，无 Key 降级为规则引擎） |
-| 部署 | Vercel |
-
-## 快速开始
-
-### 1. 安装依赖
-
-```bash
-npm install
+```sh
+npm ci
+npm run lint
+npm run test
+npm run build
+npm run start -- --port 3105
 ```
 
-### 2. 配置环境变量
+开发使用 `npm run dev`（默认 3000）。验收固定端口 3105，先检查占用，只使用属于本项目的服务，验收后关闭自己启动的进程。生产构建采用 Next.js 16.4.5 的默认 Turbopack；也保留 `npm run build:webpack`。
 
-复制 `.env.example` 为 `.env.local`，填入 Supabase 和 AI 相关配置：
+基础工作台无需环境变量。可在 `.env.local` 设置 `NEXT_PUBLIC_SITE_URL=https://your-domain.example`，必须为无路径、无凭据的站点源地址，用于 canonical、OG、JSON-LD、robots 与 sitemap；这是构建期配置。默认 `https://quant.lancy.site`。分享图为真实 1200×630 PNG（`public/social.png`），保留 SVG 作为设计源文件。部署时需执行生产构建。
 
-```bash
-cp .env.example .env.local
-```
+## 核心路径
 
-必填项：
-- `NEXT_PUBLIC_SUPABASE_URL` — Supabase 项目 URL
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase anon key
-- `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key（仅服务端）
+1. `/backtest` 选择双均线 / RSI 模板，或编辑规则 JSON。点击校验检查指标、参数与仓位；自然语言解析为可选功能。
+2. 选择 K 线周期，加载明确标记的合成演示数据、导入本地 OHLCV，或通过本站固定 Binance 公开接口获取已收盘历史。网络失败不替换成合成数据。
+3. 输入本金、单边手续费和单边滑点，运行本地回测。修改输入不会重写此前结果，结果与导出都保持原始快照。
+4. 检查权益、净收益、最大回撤、胜率与逐笔明细。零交易显示解释，不伪造成功。
+5. 保存最多 4 份浏览器记录以比较；读取记录时重新计算。可导出完整 JSON、交易 CSV、权益 CSV。完整 JSON 包含策略、原始数据、成本和结果；导入时重新校验并计算，不信任文件中的旧指标。
 
-可选项：
-- `AGNES_API_KEY` — AI 服务 Key（不填则使用模板降级）
-- `CRON_SECRET` — 定时任务密钥
+未保存的研究在页面内存，离开页面前请保存或导出。浏览器记录不云同步；清理浏览器会丢失记录，导出文件可用于恢复。保存新结果前会先读取并合并本机旧记录，无需先手动读取比较区；旧记录损坏时停止写入并提示备份，不覆盖原始数据。恢复快照仅保留受支持字段，并重新计算结果。
 
-### 3. 初始化数据库
+## 数据与执行约定
 
-在 Supabase Dashboard 的 SQL Editor 中执行 `supabase/init.sql`，创建所有表、RLS 策略和触发器。
+CSV 表头 `openTime,open,high,low,close,volume`，JSON 为包含这些字段的对象数组。`openTime` 为 UTC 毫秒时间戳或带明确时区 ISO 时间。CSV 为简单逗号分隔数值格式，不接受带逗号的数值、引号/多行字段。3–20000 根，文件最多 8 MB，严格升序、无重复且连续匹配周期；拒绝无时区时间、周期缺口、无效高低价、负成交量和未收盘数据。导入 closeTime 按所选周期计算。
 
-### 4. 本地开发
+规则支持 PRICE/VOLUME/SMA/EMA/RSI/MACD/布林带，AND/OR，以及大于/小于/上穿/下穿。指标周期 1–500。信号由已收盘数据计算，在下一根开盘成交；不使用同根收盘信号即时成交。末根不新开仓，已有仓位末根收盘强平并计入费用。买入仓位预算含手续费，买入向上滑点、卖出向下滑点。止损跳空按较差开盘；同根触发止盈止损优先止损，盘中触发时间统一标为该根收盘；同根不重复开仓。按收盘估值，最大回撤从初始本金及权益高点计算。
 
-```bash
-npm run dev
-```
+不支持做空、杠杆、资金费率、限价单、精度/最小订单限制、盘口流动性、部分成交或交易所实际撮合。没有逐笔路径，止盈止损属于保守约定；不是实盘执行模拟器。年化与夏普依赖周期换算、零无风险利率，短样本不宜外推。公开 `/guide` 有完整口径、隐私与来源说明。
 
-> 注意：Windows 平台若 Turbopack 原生绑定不可用，开发服务器会自动回退到 WASM 模式（较慢）。生产构建在 Vercel 上使用 Turbopack（Linux 原生绑定），不受影响。本地 webpack 构建可使用 `npm run build:webpack`。
+## 用户模型
 
-### 5. 部署
+在“自然语言解析”填写服务商、公开 HTTPS Base URL（含 `/v1` 等接口前缀）、模型名、API Key，仅实现 OpenAI `POST /chat/completions` 协议。先校验地址/字段，再由浏览器直连，服务商必须允许 CORS。禁止明文、URL 内凭据、查询参数及字面量内网地址；当前不支持本地模型直连，不提供任意服务端代理。
 
-推送到 GitHub 后在 Vercel 导入项目，配置环境变量即可自动部署。
+只外发策略文字、模型名和必要鉴权头，不发送价格或回测记录。Key 仅页面内存、无“记住”选项，可清除；不进入本地记录、结果、导出、URL、日志或错误文本。45 秒超时，可取消，失败保留原规则且不降级成模板。输出经严格策略校验，不执行模型代码。不使用运营者环境变量模型 Key 或免费公共模型服务。真实服务商生成需最终用户提供有效凭据与 CORS 授权。
 
-## 项目结构
+## 兼容与部署变更
 
-```
-src/
-├── app/
-│   ├── api/              # API 路由（auth/crypto/strategies/backtest/signals/watchlist/cron）
-│   ├── dashboard/        # 仪表盘
-│   ├── strategies/       # 策略列表/创建/详情
-│   ├── backtest/         # 策略回测
-│   ├── signals/          # 实时信号
-│   ├── markets/          # 市场行情
-│   ├── login/ register/  # 认证
-│   ├── layout.tsx        # 根布局
-│   └── page.tsx          # 落地页
-├── components/
-│   ├── ui/               # 基础 UI（Button/Card/Badge/Input/Loading）
-│   ├── layout/           # Header/Footer
-│   └── charts/           # 图表（权益曲线/指标网格）
-├── lib/
-│   ├── crypto-api.ts     # Binance 数据获取（多域名降级+分页）
-│   ├── indicators.ts     # 技术指标计算（SMA/EMA/RSI/MACD/布林带）
-│   ├── backtest-engine.ts# 回测引擎 + 信号生成
-│   ├── ai-service.ts     # AI 策略生成 + 降级模板
-│   ├── supabase.ts       # 双客户端（浏览器/服务端）
-│   ├── auth.ts           # 认证
-│   ├── api.ts            # 前端鉴权请求封装
-│   └── utils.ts          # 工具函数
-├── store/auth.ts         # Zustand auth store
-└── types/index.ts        # 全局类型 + 常量
-supabase/
-└── init.sql              # 数据库 schema（5表 + RLS + 触发器）
-```
+- 保留 `/api/crypto/*` 公开行情与搜索路径。历史接口验证交易对/周期/范围，最多 20000 根，单页 1000；严格验证连续性，仅保留已收盘数据。遇限流不切域名绕过，网络异常保留原多域名重试。
+- 原登录、注册、仪表盘、策略、信号页面统一引导至本地工作台，移除空帐号门槛。原服务端模型生成接口返回 410，提示在工作台配置。
+- 旧 Supabase API 和 schema 为兼容保留，不是核心路径依赖。只有确需旧数据库功能时才配置 `.env.example` 中注释的 Supabase 字段；没有迁移要求。旧数据库 API 尚未外部联调。
+- 移除 `vercel.json` 中原信号 cron；旧 cron POST 在未配置 `CRON_SECRET` 时返回 503，默认不运行后台信号任务。
+- 首页、方法、行情可索引；私有工作台及旧帐号/策略页面 noindex；robots 排除 API、私有路径和参数页，sitemap 仅公开页面。结构化数据为软件应用，无虚构评分与收益。
+- 使用系统字体，生产构建不再依赖 Google Fonts 网络下载。无翻译语言包或静态语言 key 裁剪机制。
 
-## 支持的策略指标
+## 校验与参考
 
-价格(PRICE)、SMA、EMA、RSI、MACD(线/信号线/柱状图)、布林带(上/中/下轨)、成交量。
+`npm run test` 使用 Node test runner 与现有 TypeScript 依赖在内存编译本地测试，覆盖下一根成交、未来数据隔离、双边成本、强平权益、回撤、跳空/歧义止损、数据质量、RSI 与模型地址校验。测试 colocated 于 `src/lib/backtest-engine.test.ts`。不请求真实模型。
 
-操作符：上穿(cross_above)、下穿(cross_below)、大于(greater_than)、小于(less_than)。
+参考 [Backtesting.py](https://github.com/kernc/backtesting.py)（AGPL-3.0）和[其执行规则文档](https://kernc.github.io/backtesting.py/doc/backtesting/backtesting.html)的研究流程，未复制代码、未加入该项目依赖；不是对该项目的移植。字段与分页依据 [Binance 官方行情文档](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints)。现有依赖继续保留各包自带许可证。本仓库原创代码采用 [MIT LICENSE](LICENSE)，第三方依赖与数据保持各自许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-## 免责声明
-
-本项目仅供学习研究，所有策略回测和信号均不构成投资建议。加密货币交易风险极高，请谨慎决策。
+具体实施、检查结果、浏览器截图与限制见 [产品验收记录](docs/product-acceptance.md)。仅供研究，不构成投资建议。
